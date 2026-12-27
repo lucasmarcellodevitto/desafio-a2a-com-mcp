@@ -42,6 +42,7 @@ class Salas:
     def __init__(self, pasta: Path) -> None:
         self.salas: list[dict] = json.loads((pasta / "salas.json").read_text(encoding="utf-8"))
         self.politica: str = (pasta / "politica-de-uso.md").read_bytes().decode("utf-8")
+        self.versao_da_politica = self.politica.splitlines()[0].removeprefix("versao:").strip()
         self.reservas = [
             Reserva(**reserva) for reserva in json.loads((pasta / "reservas.json").read_text(encoding="utf-8"))
         ]
@@ -66,3 +67,10 @@ class Salas:
             for reserva in self.reservas
             if reserva.sala == sala and ler_horario(reserva.inicio) < termino and comeco < ler_horario(reserva.fim)
         ]
+
+    def reservar(self, sala: str, inicio: str, fim: str, responsavel: str) -> Reserva:
+        """Grava a reserva em memória. Quem chama já validou o pedido e os conflitos."""
+        ultimo = max((int(reserva.id.removeprefix("res-")) for reserva in self.reservas), default=0)
+        reserva = Reserva(f"res-{ultimo + 1:04d}", sala, inicio, fim, responsavel)
+        self.reservas.append(reserva)
+        return reserva

@@ -67,6 +67,17 @@ class Disponibilidade(BaseModel):
     conflitos: list[Conflito]
 
 
+class ResultadoDaReserva(BaseModel):
+    reserva: str | None = None
+    reservado: bool
+    sala: str | None = None
+    inicio: str | None = None
+    fim: str | None = None
+    responsavel: str | None = None
+    politica: str | None = None
+    motivo: str | None = None
+
+
 def erros_de_regra(tool: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     """Devolve a regra violada como erro de execução, com o texto exato.
 
@@ -107,6 +118,28 @@ def criar_servidor(dominio: Salas, segredo: str) -> MCPServer:
         dominio.validar(sala, inicio, fim)
         conflitos = [Conflito.model_validate(asdict(reserva)) for reserva in dominio.conflitos(sala, inicio, fim)]
         return Disponibilidade(sala=sala, livre=not conflitos, conflitos=conflitos)
+
+    def confirmar(sala: str, inicio: str, fim: str, responsavel: str) -> ResultadoDaReserva:
+        reserva = dominio.reservar(sala, inicio, fim, responsavel)
+        return ResultadoDaReserva(
+            reserva=reserva.id,
+            reservado=True,
+            sala=reserva.sala,
+            inicio=reserva.inicio,
+            fim=reserva.fim,
+            responsavel=reserva.responsavel,
+            politica=dominio.versao_da_politica,
+        )
+
+    @mcp.tool()
+    @erros_de_regra
+    async def reservar_sala(sala: str, inicio: str, fim: str, responsavel: str) -> ResultadoDaReserva:
+        """Reserva uma sala em um intervalo livre e dentro da politica de uso."""
+        dominio.validar(sala, inicio, fim)
+        if dominio.conflitos(sala, inicio, fim):
+            # Provisório: a escolha entre alternativas entra com o ciclo de MRTR.
+            raise RegraViolada("Sala ocupada no intervalo")
+        return confirmar(sala, inicio, fim, responsavel)
 
     return mcp
 
