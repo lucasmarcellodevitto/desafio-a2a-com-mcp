@@ -11,6 +11,7 @@ SAO_PAULO = timezone(timedelta(hours=-3))
 ABERTURA = time(8)
 FECHAMENTO = time(20)
 DURACAO_MAXIMA = timedelta(hours=2)
+MAXIMO_DE_ALTERNATIVAS = 3
 
 
 class RegraViolada(Exception):
@@ -67,6 +68,18 @@ class Salas:
             for reserva in self.reservas
             if reserva.sala == sala and ler_horario(reserva.inicio) < termino and comeco < ler_horario(reserva.fim)
         ]
+
+    def alternativas(self, sala: str, inicio: str, fim: str) -> list[str]:
+        """Outras salas livres no intervalo que comportam o mesmo público, da menor para a maior."""
+        capacidade = next(existente["capacidade"] for existente in self.salas if existente["id"] == sala)
+        candidatas = sorted(
+            (outra["capacidade"], outra["id"])
+            for outra in self.salas
+            if outra["id"] != sala
+            and outra["capacidade"] >= capacidade
+            and not self.conflitos(outra["id"], inicio, fim)
+        )
+        return [id_da_sala for _, id_da_sala in candidatas[:MAXIMO_DE_ALTERNATIVAS]]
 
     def reservar(self, sala: str, inicio: str, fim: str, responsavel: str) -> Reserva:
         """Grava a reserva em memória. Quem chama já validou o pedido e os conflitos."""
