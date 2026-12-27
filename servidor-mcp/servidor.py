@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import sys
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
 from mcp.server.request_state import RequestStateSecurity
+from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel
 
 from registro import RegistroDeRequests
 from revisao import SomenteRevisaoAtual
-from salas import Salas
+from salas import RegraViolada, Salas
 
 HOST = os.environ.get("MCP_HOST", "127.0.0.1")
 PORTA = int(os.environ.get("MCP_PORTA", "7301"))
@@ -49,6 +54,35 @@ class ListaDeSalas(BaseModel):
     salas: list[Sala]
 
 
+class Conflito(BaseModel):
+    id: str
+    inicio: str
+    fim: str
+    responsavel: str
+
+
+class Disponibilidade(BaseModel):
+    sala: str
+    livre: bool
+    conflitos: list[Conflito]
+
+
+def erros_de_regra(tool: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+    """Devolve a regra violada como erro de execução, com o texto exato.
+
+    Uma exceção solta também viraria isError, mas o SDK prefixa a mensagem.
+    """
+
+    @functools.wraps(tool)
+    async def executar(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return await tool(*args, **kwargs)
+        except RegraViolada as erro:
+            return CallToolResult(content=[TextContent(type="text", text=str(erro))], is_error=True)
+
+    return executar
+
+
 def criar_servidor(dominio: Salas, segredo: str) -> MCPServer:
     mcp = MCPServer(
         "central-de-salas",
@@ -65,6 +99,14 @@ def criar_servidor(dominio: Salas, segredo: str) -> MCPServer:
     async def listar_salas() -> ListaDeSalas:
         """Lista todas as salas com capacidade e recursos."""
         return ListaDeSalas(salas=[Sala(**sala) for sala in dominio.salas])
+
+    @mcp.tool()
+    @erros_de_regra
+    async def consultar_disponibilidade(sala: str, inicio: str, fim: str) -> Disponibilidade:
+        """Diz se uma sala esta livre no intervalo, e quais reservas conflitam."""
+        dominio.validar(sala, inicio, fim)
+        conflitos = [Conflito.model_validate(asdict(reserva)) for reserva in dominio.conflitos(sala, inicio, fim)]
+        return Disponibilidade(sala=sala, livre=not conflitos, conflitos=conflitos)
 
     return mcp
 
