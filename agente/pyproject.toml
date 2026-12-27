@@ -1,0 +1,22 @@
+[project]
+name = "agente-de-salas"
+version = "1.0.0"
+description = "Agente A2A que reserva salas usando o servidor MCP por dentro"
+requires-python = ">=3.10"
+dependencies = [
+    "httpx2==2.14.0",
+    "mcp==2.3.0",
+    "starlette==1.7.0",
+    "uvicorn==0.54.0",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+# Os módulos rodam direto da pasta: só as dependências são instaladas.
+[tool.setuptools]
+py-modules = []
+
+[tool.uv]
+package = false
