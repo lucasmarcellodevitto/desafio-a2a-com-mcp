@@ -1,0 +1,84 @@
+"""Testes das regras de domínio. Rode nesta pasta com: python3 -m unittest"""
+
+import unittest
+from pathlib import Path
+
+from salas import RegraViolada, Salas
+
+DADOS = Path(__file__).resolve().parent.parent / "dados"
+INTERVALO = "Intervalo invalido: fim deve ser posterior a inicio"
+JANELA = "Fora da janela de uso: a politica permite reservas entre 08:00 e 20:00"
+DURACAO = "Duracao acima do limite: a politica permite no maximo 2 horas"
+
+
+def h(hora: str, dia: str = "2026-11-03") -> str:
+    return f"{dia}T{hora}:00-03:00"
+
+
+class TestValidar(unittest.TestCase):
+    def setUp(self) -> None:
+        self.salas = Salas(DADOS)
+
+    def recusa(self, mensagem: str, inicio: str, fim: str, sala: str = "sala-aquario") -> None:
+        with self.assertRaises(RegraViolada) as erro:
+            self.salas.validar(sala, inicio, fim)
+        self.assertEqual(str(erro.exception), mensagem)
+
+    def test_sala_inexistente_vem_antes_das_outras_regras(self) -> None:
+        self.recusa("Sala inexistente: sala-delorean", h("10:00"), h("09:00"), "sala-delorean")
+
+    def test_intervalo_invertido_ou_vazio(self) -> None:
+        self.recusa(INTERVALO, h("10:00"), h("09:00"))
+        self.recusa(INTERVALO, h("10:00"), h("10:00"))
+
+    def test_fora_da_janela(self) -> None:
+        self.recusa(JANELA, h("07:59"), h("09:00"))
+        self.recusa(JANELA, h("19:00"), h("20:01"))
+        self.recusa(JANELA, h("19:30"), h("00:30", "2026-11-04"))
+
+    def test_duracao_acima_do_limite(self) -> None:
+        self.recusa(DURACAO, h("09:00"), h("11:01"))
+        self.recusa(DURACAO, h("09:00"), h("10:00", "2026-11-04"))
+
+    def test_limites_sao_inclusivos(self) -> None:
+        self.salas.validar("sala-aquario", h("08:00"), h("10:00"))
+        self.salas.validar("sala-aquario", h("18:00"), h("20:00"))
+
+    def test_data_no_passado_e_permitida(self) -> None:
+        self.salas.validar("sala-aquario", h("09:00", "1985-10-26"), h("10:00", "1985-10-26"))
+
+    def test_janela_vale_no_horario_de_sao_paulo(self) -> None:
+        self.salas.validar("sala-aquario", "2026-11-03T22:00:00Z", "2026-11-03T23:00:00Z")
+        self.recusa(JANELA, "2026-11-03T09:00:00Z", "2026-11-03T10:00:00Z")
+
+    def test_data_invalida(self) -> None:
+        for texto in ("banana", "", "2026-13-01T09:00:00-03:00", "0001-01-01T00:00:00+14:00"):
+            with self.subTest(texto), self.assertRaisesRegex(RegraViolada, "^Data invalida: "):
+                self.salas.validar("sala-aquario", texto, h("10:00"))
+
+
+class TestConflitos(unittest.TestCase):
+    def setUp(self) -> None:
+        self.salas = Salas(DADOS)
+
+    def ids(self, sala: str, inicio: str, fim: str) -> list[str]:
+        return [reserva.id for reserva in self.salas.conflitos(sala, inicio, fim)]
+
+    def test_sobreposicao(self) -> None:
+        for inicio, fim in (("14:00", "15:00"), ("14:30", "15:30"), ("13:30", "14:30"), ("13:30", "15:30"), ("14:15", "14:45")):
+            with self.subTest(inicio=inicio, fim=fim):
+                self.assertEqual(self.ids("sala-garagem", h(inicio), h(fim)), ["res-0001"])
+
+    def test_encostar_nao_e_conflito(self) -> None:
+        self.assertEqual(self.ids("sala-garagem", h("13:00"), h("14:00")), [])
+        self.assertEqual(self.ids("sala-garagem", h("15:00"), h("16:00")), [])
+
+    def test_so_olha_a_propria_sala(self) -> None:
+        self.assertEqual(self.ids("sala-mirante", h("14:00"), h("15:00")), [])
+
+    def test_conflito_em_outro_fuso(self) -> None:
+        self.assertEqual(self.ids("sala-garagem", "2026-11-03T17:00:00Z", "2026-11-03T18:00:00Z"), ["res-0001"])
+
+
+if __name__ == "__main__":
+    unittest.main()
