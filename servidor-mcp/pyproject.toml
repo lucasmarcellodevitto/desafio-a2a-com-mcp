@@ -1,0 +1,20 @@
+[project]
+name = "servidor-mcp-salas"
+version = "1.0.0"
+description = "Servidor MCP que expõe as salas de reunião da Hill Valley Tech"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp==2.3.0",
+    "uvicorn==0.54.0",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+# Os módulos rodam direto da pasta: só as dependências são instaladas.
+[tool.setuptools]
+py-modules = []
+
+[tool.uv]
+package = false

@@ -1,0 +1,80 @@
+"""Servidor MCP das salas, em Streamable HTTP e sem sessão."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import uvicorn
+from mcp.server.mcpserver import MCPServer
+from mcp.server.request_state import RequestStateSecurity
+from pydantic import BaseModel
+
+from registro import RegistroDeRequests
+from revisao import SomenteRevisaoAtual
+from salas import Salas
+
+HOST = os.environ.get("MCP_HOST", "127.0.0.1")
+PORTA = int(os.environ.get("MCP_PORTA", "7301"))
+PASTA_DE_DADOS = Path(os.environ.get("DADOS_DIR") or Path(__file__).resolve().parent.parent / "dados")
+
+VALIDADE_DO_ESTADO_EM_SEGUNDOS = 15 * 60
+MINIMO_DE_BYTES_DO_SEGREDO = 32
+
+
+def ler_segredo() -> str:
+    """Lê a chave de integridade do requestState. Sem ela o servidor não sobe."""
+    segredo = os.environ.get("REQUEST_STATE_SECRET", "")
+    try:
+        tamanho = len(bytes.fromhex(segredo))  # em hexadecimal, dois caracteres valem um byte
+    except ValueError:
+        tamanho = len(segredo.encode())
+    if tamanho < MINIMO_DE_BYTES_DO_SEGREDO:
+        sys.exit(
+            f"REQUEST_STATE_SECRET ausente ou com menos de {MINIMO_DE_BYTES_DO_SEGREDO} bytes. Gere e exporte com:\n"
+            "  export REQUEST_STATE_SECRET=\"$(python3 -c 'import secrets; print(secrets.token_hex(32))')\""
+        )
+    return segredo
+
+
+class Sala(BaseModel):
+    id: str
+    nome: str
+    capacidade: int
+    recursos: list[str]
+
+
+class ListaDeSalas(BaseModel):
+    salas: list[Sala]
+
+
+def criar_servidor(dominio: Salas, segredo: str) -> MCPServer:
+    mcp = MCPServer(
+        "central-de-salas",
+        version="1.0.0",
+        request_state_security=RequestStateSecurity(keys=[segredo], ttl=VALIDADE_DO_ESTADO_EM_SEGUNDOS),
+    )
+
+    @mcp.resource("politica://uso", name="politica-de-uso", mime_type="text/markdown")
+    def politica_de_uso() -> str:
+        """Politica de uso das salas, com a versao na primeira linha."""
+        return dominio.politica
+
+    @mcp.tool()
+    async def listar_salas() -> ListaDeSalas:
+        """Lista todas as salas com capacidade e recursos."""
+        return ListaDeSalas(salas=[Sala(**sala) for sala in dominio.salas])
+
+    return mcp
+
+
+def main() -> None:
+    mcp = criar_servidor(Salas(PASTA_DE_DADOS), ler_segredo())
+    app = mcp.streamable_http_app(streamable_http_path="/mcp", json_response=True, stateless_http=True, host=HOST)
+    print(f"[mcp] ouvindo em http://{HOST}:{PORTA}/mcp", file=sys.stderr, flush=True)
+    uvicorn.run(RegistroDeRequests(SomenteRevisaoAtual(app)), host=HOST, port=PORTA, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()
