@@ -11,11 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.request_state import RequestStateSecurity
-from mcp_types import CallToolResult, TextContent
+from mcp_types import CallToolResult, InputRequiredResult, TextContent
 from pydantic import BaseModel
 
+from mrtr import Pedido, exigir_elicitation, pedido_selado, pedir_escolha, resposta_do_usuario
 from registro import RegistroDeRequests
 from revisao import SomenteRevisaoAtual
 from salas import RegraViolada, Salas
@@ -131,14 +132,36 @@ def criar_servidor(dominio: Salas, segredo: str) -> MCPServer:
             politica=dominio.versao_da_politica,
         )
 
+    def perguntar(ctx: Context, sala: str, inicio: str, fim: str, responsavel: str) -> InputRequiredResult:
+        alternativas = dominio.alternativas(sala, inicio, fim)
+        if not alternativas:
+            raise RegraViolada("Sem alternativas disponiveis no intervalo")
+        exigir_elicitation(ctx)
+        return pedir_escolha(Pedido(sala, inicio, fim, responsavel, alternativas))
+
+    def retomar(ctx: Context, pedido: Pedido) -> ResultadoDaReserva | InputRequiredResult:
+        """Conclui o pedido selado. Os argumentos reenviados no retry não são usados."""
+        resposta = resposta_do_usuario(ctx)
+        if resposta is not None and resposta.action != "accept":
+            return ResultadoDaReserva(reservado=False, motivo="recusado")
+        escolhida = (resposta.content or {}).get("sala") if resposta else None
+        if escolhida in pedido.alternativas and not dominio.conflitos(escolhida, pedido.inicio, pedido.fim):
+            return confirmar(escolhida, pedido.inicio, pedido.fim, pedido.responsavel)
+        # Sem resposta, escolha não oferecida ou sala ocupada durante a pausa: pergunta de novo.
+        return perguntar(ctx, pedido.sala, pedido.inicio, pedido.fim, pedido.responsavel)
+
     @mcp.tool()
     @erros_de_regra
-    async def reservar_sala(sala: str, inicio: str, fim: str, responsavel: str) -> ResultadoDaReserva:
-        """Reserva uma sala em um intervalo livre e dentro da politica de uso."""
+    async def reservar_sala(
+        sala: str, inicio: str, fim: str, responsavel: str, ctx: Context
+    ) -> ResultadoDaReserva | InputRequiredResult:
+        """Reserva uma sala. Se o intervalo estiver ocupado, pergunta qual alternativa usar."""
+        pedido = pedido_selado(ctx)
+        if pedido is not None:
+            return retomar(ctx, pedido)
         dominio.validar(sala, inicio, fim)
         if dominio.conflitos(sala, inicio, fim):
-            # Provisório: a escolha entre alternativas entra com o ciclo de MRTR.
-            raise RegraViolada("Sala ocupada no intervalo")
+            return perguntar(ctx, sala, inicio, fim, responsavel)
         return confirmar(sala, inicio, fim, responsavel)
 
     return mcp

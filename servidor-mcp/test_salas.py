@@ -1,4 +1,4 @@
-"""Testes das regras de domínio. Rode nesta pasta com: python3 -m unittest"""
+"""Testes das regras de domínio. Rode nesta pasta com: uv run python -m unittest"""
 
 import unittest
 from pathlib import Path
@@ -78,6 +78,25 @@ class TestConflitos(unittest.TestCase):
 
     def test_conflito_em_outro_fuso(self) -> None:
         self.assertEqual(self.ids("sala-garagem", "2026-11-03T17:00:00Z", "2026-11-03T18:00:00Z"), ["res-0001"])
+
+
+class TestAlternativas(unittest.TestCase):
+    def setUp(self) -> None:
+        self.salas = Salas(DADOS)
+
+    def test_capacidade_suficiente_em_ordem_crescente(self) -> None:
+        self.assertEqual(self.salas.alternativas("sala-garagem", h("14:00"), h("15:00")), ["sala-fusca", "sala-mirante"])
+
+    def test_no_maximo_tres_com_empate_por_id(self) -> None:
+        self.assertEqual(
+            self.salas.alternativas("sala-aquario", h("09:00"), h("10:00")), ["sala-porao", "sala-fusca", "sala-garagem"]
+        )
+
+    def test_ignora_salas_ocupadas(self) -> None:
+        self.assertEqual(self.salas.alternativas("sala-fusca", h("14:00"), h("15:00")), ["sala-mirante"])
+
+    def test_maior_sala_nao_tem_alternativa(self) -> None:
+        self.assertEqual(self.salas.alternativas("sala-mirante", h("09:00"), h("10:00")), [])
 
 
 class TestReservar(unittest.TestCase):
