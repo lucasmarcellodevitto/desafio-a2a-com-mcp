@@ -80,5 +80,17 @@ class TestConflitos(unittest.TestCase):
         self.assertEqual(self.ids("sala-garagem", "2026-11-03T17:00:00Z", "2026-11-03T18:00:00Z"), ["res-0001"])
 
 
+class TestReservar(unittest.TestCase):
+    def test_ids_em_sequencia_e_reserva_visivel_nos_conflitos(self) -> None:
+        salas = Salas(DADOS)
+        primeira = salas.reservar("sala-aquario", h("09:00"), h("10:00"), "Doc")
+        segunda = salas.reservar("sala-porao", h("09:00"), h("10:00"), "Doc")
+        self.assertEqual([primeira.id, segunda.id], ["res-0003", "res-0004"])
+        self.assertEqual(salas.conflitos("sala-aquario", h("09:30"), h("10:30")), [primeira])
+
+    def test_versao_da_politica(self) -> None:
+        self.assertEqual(Salas(DADOS).versao_da_politica, "2026-11-01")
+
+
 if __name__ == "__main__":
     unittest.main()
