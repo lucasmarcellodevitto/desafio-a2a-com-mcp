@@ -20,7 +20,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from cliente_mcp import conectar
-from ponte import Ponte
+from ponte import Ponte, TarefaNaoAceitaMensagem
 from tarefas import Tarefa
 
 HOST = os.environ.get("AGENTE_HOST", "127.0.0.1")
@@ -109,7 +109,13 @@ class EndpointA2A:
         if "taskId" not in mensagem:
             return await self._ponte.abrir(texto, mensagem, traceparent)
         tarefa = self._buscar(mensagem["taskId"])
-        raise ErroA2A(OPERACAO_NAO_SUPORTADA, f"a Task esta em {tarefa.estado.value} e nao aceita mensagens")
+        if mensagem.get("contextId", tarefa.context_id) != tarefa.context_id:
+            raise ErroA2A(PARAMETROS_INVALIDOS, "contextId nao corresponde ao da Task")
+        try:
+            await self._ponte.continuar(tarefa, texto, mensagem, traceparent)
+        except TarefaNaoAceitaMensagem as recusa:
+            raise ErroA2A(OPERACAO_NAO_SUPORTADA, str(recusa)) from None
+        return tarefa
 
     def _buscar(self, id_da_tarefa: Any) -> Tarefa:
         if not isinstance(id_da_tarefa, str):
@@ -139,6 +145,8 @@ def ler_mensagem(bruta: Any) -> tuple[dict[str, Any], str]:
     }
     if bruta.get("taskId"):
         mensagem["taskId"] = bruta["taskId"]
+        if bruta.get("contextId"):
+            mensagem["contextId"] = bruta["contextId"]
     return mensagem, " ".join(textos)
 
 

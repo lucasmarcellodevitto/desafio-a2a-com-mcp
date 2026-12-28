@@ -22,7 +22,8 @@ class Estado(str, Enum):
 TRANSICOES: dict[Estado, set[Estado]] = {
     Estado.SUBMITTED: {Estado.WORKING},
     Estado.WORKING: {Estado.INPUT_REQUIRED, Estado.COMPLETED, Estado.CANCELED, Estado.FAILED},
-    Estado.INPUT_REQUIRED: {Estado.WORKING},
+    # Uma resposta inválida mantém a Task pausada e repete a pergunta.
+    Estado.INPUT_REQUIRED: {Estado.INPUT_REQUIRED, Estado.WORKING},
     Estado.COMPLETED: set(),
     Estado.CANCELED: set(),
     Estado.FAILED: set(),
