@@ -63,6 +63,50 @@ curl -s http://localhost:7300/a2a -H 'Content-Type: application/json' -d '{"json
 curl -s http://localhost:7300/a2a -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"GetTask","params":{"id":"'$TASK'"}}'
 ```
 
+### Conferência direta no servidor MCP
+
+Reinicie o servidor MCP antes, se o validador já rodou. O transporte exige que os headers repitam a versão, o método e a tool do corpo; sem eles, a resposta é `-32020`. Defina estas funções no terminal 3, na raiz do repositório, e use o mesmo terminal até o fim:
+
+```bash
+mcp() {
+  curl -s -w '\nHTTP %{http_code}\n' http://localhost:7301/mcp -d @- \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: reservar_sala'
+}
+pedido() {
+  python3 -c "import json; print(json.dumps(json.load(open('exemplos/wire/03-tools-call-conflito-input-required.json'))['request']['body']))"
+}
+retry() {
+  pedido | python3 -c "
+import json, sys
+corpo = json.load(sys.stdin)
+corpo['id'] = 4
+corpo['params']['requestState'] = sys.argv[1]
+corpo['params']['inputResponses'] = {'escolha_de_sala': {'action': 'accept', 'content': {'sala': 'sala-fusca'}}}
+print(json.dumps(corpo))" "$1"
+}
+```
+
+**`requestState` adulterado.** Guarda o estado de uma pausa, troca um caractere e reenvia. Resposta: `-32602`.
+
+```bash
+ESTADO=$(pedido | mcp | head -n 1 | python3 -c "import json, sys; print(json.load(sys.stdin)['result']['requestState'])")
+ADULTERADO=$(python3 -c "import sys; e = sys.argv[1]; print(e[:50] + ('B' if e[50] == 'A' else 'A') + e[51:])" "$ESTADO")
+retry "$ADULTERADO" | mcp
+```
+
+**Retry depois de reiniciar.** Pare o servidor MCP com Ctrl+C e, no mesmo terminal 1, rode de novo só o comando que sobe o servidor, sem o `export`. Depois envie o estado original. A reserva é concluída na `sala-fusca`.
+
+```bash
+retry "$ESTADO" | mcp
+```
+
+**Cliente sem elicitation.** O mesmo pedido, sem declarar a capability. Resposta: `-32021` com HTTP 400.
+
+```bash
+pedido | sed 's/"elicitation": {"form": {}}//' | mcp
+```
+
 ### Testes automatizados
 
 O fluxo de ponta a ponta sobe os próprios processos em portas livres. Ele inclui o que o validador não alcança, como adulterar o `requestState` e reiniciar o servidor MCP com uma Task pausada. Rode depois de instalar as dependências, o que o primeiro `uv run` de cada pasta já faz:
